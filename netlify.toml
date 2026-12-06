@@ -3,7 +3,16 @@
   publish = "dist"
 
 [build.environment]
-  NODE_VERSION = "22"
+  NODE_VERSION = "24"
+
+[functions]
+  directory = "netlify/functions"
+
+# Proxy Gemini: key nằm trong biến môi trường GEMINI_API_KEY của Netlify, không vào bundle.
+[[redirects]]
+  from = "/api/gemini/*"
+  to = "/.netlify/functions/gemini/:splat"
+  status = 200
 
 [[redirects]]
   from = "/*"

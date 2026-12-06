@@ -25,13 +25,12 @@ import { cn } from '../../utils';
 import { Button } from '../ui';
 import {
   askGemini,
-  getStoredApiKey,
   getStoredModel,
   saveStoredModel,
   fetchAvailableModelsFromApi,
   POPULAR_MODELS
 } from '../../services/geminiService';
-import type { ChatMessage, ContextData, ModelOption } from '../../services/geminiService';
+import type { AssistantStatus, ChatMessage, ContextData, ModelOption } from '../../services/geminiService';
 
 export interface ChatSession {
   id: string;
@@ -78,6 +77,7 @@ function createDefaultSession(stationName: string, provinceName?: string): ChatS
 export function AIAssistantTab({ context }: AIAssistantTabProps) {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [connectionStatus, setConnectionStatus] = useState<AssistantStatus>('idle');
   const [isMobile, setIsMobile] = useState(() => {
     if (typeof window !== 'undefined') return window.innerWidth < 768;
     return false;
@@ -195,8 +195,7 @@ export function AIAssistantTab({ context }: AIAssistantTabProps) {
   const loadModels = async () => {
     setScanningModels(true);
     try {
-      const key = getStoredApiKey();
-      const list = await fetchAvailableModelsFromApi(key);
+      const list = await fetchAvailableModelsFromApi();
       setModels(list);
       if (!list.some(m => m.id === selectedModel) && list.length > 0) {
         handleSelectModel(list[0].id);
@@ -211,6 +210,7 @@ export function AIAssistantTab({ context }: AIAssistantTabProps) {
   }, [messages, loading]);
 
   const handleSelectModel = (modelId: string) => {
+    setConnectionStatus('idle');
     setSelectedModel(modelId);
     saveStoredModel(modelId);
     setShowModelDropdown(false);
@@ -278,7 +278,7 @@ export function AIAssistantTab({ context }: AIAssistantTabProps) {
 
   const handleSend = async (questionText?: string) => {
     const textToSend = questionText || input;
-    if (!textToSend.trim() || loading || !activeSession) return;
+    if (!textToSend.trim() || loading || scanningModels || !activeSession) return;
 
     const userMsg: ChatMessage = {
       id: crypto.randomUUID(),
@@ -320,7 +320,7 @@ export function AIAssistantTab({ context }: AIAssistantTabProps) {
     setLoading(true);
 
     try {
-      const reply = await askGemini(textToSend, updatedMessages, context, selectedModel);
+      const reply = await askGemini(textToSend, updatedMessages, context, selectedModel, setConnectionStatus);
       const botMsg: ChatMessage = {
         id: crypto.randomUUID(),
         role: 'assistant',
@@ -341,6 +341,7 @@ export function AIAssistantTab({ context }: AIAssistantTabProps) {
         })
       );
     } catch (e) {
+      setConnectionStatus('offline');
       const errReply: ChatMessage = {
         id: crypto.randomUUID(),
         role: 'assistant',
@@ -588,6 +589,7 @@ export function AIAssistantTab({ context }: AIAssistantTabProps) {
             <div className="relative" ref={dropdownRef}>
               <button
                 onClick={() => setShowModelDropdown(!showModelDropdown)}
+                disabled={loading || scanningModels}
                 className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:border-cyan-500 shadow-xs font-semibold text-slate-800 dark:text-slate-100 transition-all cursor-pointer text-xs"
               >
                 <Cpu size={13} className="text-cyan-600 dark:text-cyan-400 flex-shrink-0" />
@@ -612,6 +614,7 @@ export function AIAssistantTab({ context }: AIAssistantTabProps) {
                     return (
                       <button
                         key={m.id}
+                        disabled={loading}
                         onClick={() => handleSelectModel(m.id)}
                         className={`w-full text-left px-3 py-2 text-xs flex items-start gap-2 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors ${
                           isSelected ? 'bg-cyan-50/70 dark:bg-cyan-950/60 text-cyan-900 dark:text-cyan-200 font-semibold' : 'text-slate-700 dark:text-slate-200'
@@ -655,9 +658,12 @@ export function AIAssistantTab({ context }: AIAssistantTabProps) {
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-700 dark:text-emerald-400 font-medium bg-emerald-50 dark:bg-emerald-950/60 px-2.5 py-1 rounded-full border border-emerald-200 dark:border-emerald-800">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              AI Online
+            <span role="status" className={cn('inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-full border',
+              connectionStatus === 'online' ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800' :
+                connectionStatus === 'offline' ? 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800' :
+                  'text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700')}>
+              <span className={cn('w-1.5 h-1.5 rounded-full', connectionStatus === 'online' ? 'bg-emerald-500' : connectionStatus === 'offline' ? 'bg-amber-500' : 'bg-slate-400', loading && 'animate-pulse')} />
+              {({ idle: 'Chưa kiểm tra kết nối', loading: 'Đang kết nối AI', online: 'AI đã phản hồi', offline: 'Phản hồi ngoại tuyến' })[connectionStatus]}
             </span>
           </div>
         </div>
@@ -729,7 +735,7 @@ export function AIAssistantTab({ context }: AIAssistantTabProps) {
             <button
               key={idx}
               onClick={() => handleSend(q)}
-              disabled={loading}
+              disabled={loading || scanningModels}
               className="text-[11px] px-2.5 py-1 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-cyan-500 hover:text-cyan-700 dark:hover:text-cyan-400 text-slate-600 dark:text-slate-300 whitespace-nowrap transition-colors flex-shrink-0 cursor-pointer"
             >
               {q}
@@ -757,7 +763,7 @@ export function AIAssistantTab({ context }: AIAssistantTabProps) {
             size="sm"
             variant="primary"
             onClick={() => handleSend()}
-            disabled={loading || !input.trim()}
+            disabled={loading || scanningModels || !input.trim()}
             className="px-3.5 py-2.5"
           >
             <Send size={13} />

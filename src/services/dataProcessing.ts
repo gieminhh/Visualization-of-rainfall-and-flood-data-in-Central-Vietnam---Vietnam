@@ -54,6 +54,10 @@ function extent(records: DailyRecord[]) {
   return { from, to };
 }
 
+// #############################################################################
+// # [THUẬT TOÁN 6] TÍNH ĐỘ ĐẦY ĐỦ DỮ LIỆU THEO TỪNG CHỈ SỐ
+// # Mẫu số = (số ngày lịch × số trạm), không lấy số dòng hiện có để tránh làm phồng %
+// #############################################################################
 /** Denominator is calendar days × selected stations, not number of existing rows. */
 export function calculateCompleteness(records: DailyRecord[], range: ObservationRange = {}): Completeness {
   const observed = extent(records);
@@ -92,6 +96,10 @@ export interface AggregateRow extends MonthlyAggregate {
   quality_issues: string[];
 }
 
+// #############################################################################
+// # [THUẬT TOÁN 7] TỔNG HỢP CHUỖI THỜI GIAN (NGÀY / THÁNG / NĂM) & CẢNH BÁO KỲ THIẾU
+// # Mưa = tổng ngày hợp lệ (sumValid); Nhiệt độ & Độ ẩm = trung bình ngày hợp lệ (meanValid)
+// #############################################################################
 function aggregate(records: DailyRecord[], resolution: 'day' | 'month' | 'year', range: ObservationRange = {}): AggregateRow[] {
   const observed = extent(records);
   const defaultFrom = !observed.from || resolution === 'day' ? observed.from

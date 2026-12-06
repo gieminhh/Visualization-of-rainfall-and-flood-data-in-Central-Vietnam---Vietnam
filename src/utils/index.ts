@@ -38,6 +38,10 @@ export function getMonthName(month: number): string {
   return names[month - 1] || '';
 }
 
+// #############################################################################
+// # [THUẬT TOÁN 10] THỐNG KÊ MÔ TẢ (MEAN, MEDIAN, STD DEV, MIN, MAX, COUNT)
+// # Dùng cho bảng đối sánh 2 trạm (Split View), chỉ tính trên các giá trị hợp lệ
+// #############################################################################
 export function computeStats(values: (number | null)[]): {
   mean: number | null;
   median: number | null;

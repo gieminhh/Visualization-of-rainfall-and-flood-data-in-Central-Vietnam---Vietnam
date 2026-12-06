@@ -48,6 +48,9 @@ function calendarParts(value: string, context: string) {
   return { label: `${match[1]}-${match[2]}-${match[3]}`, hour, minute, second };
 }
 
+// #############################################################################
+// # [THUẬT TOÁN 8] CHUẨN HOÁ HỆ THỜI GIAN (NGÀY KHÍ TƯỢNG UTC vs GIỜ MỰC NƯỚC VN)
+// #############################################################################
 export function normalizeDateLabel(value: string, context = 'datetime'): string {
   const date = calendarParts(value, context);
   if (date.hour || date.minute || date.second) throw new Error(`${context}: nhãn ngày UTC phải có giờ 00:00:00`);
@@ -191,6 +194,9 @@ export function normalizeDatasetCore(sources: Partial<Record<SourceFileName, str
     if (stationByName.get(result.station_name)?.source_station_id !== result.source_station_id) issues.push('SOURCE_STATION_ID_MISMATCH');
     return result;
   });
+  // #############################################################################
+  // # [THUẬT TOÁN 9] GHÉP KHOÁ TRẠM–NGÀY & KIỂM SOÁT CHẤT LƯỢNG (KỲ 24H, CỰC TRỊ >= 500mm)
+  // #############################################################################
   const key = (row: { station_name: string; datetime: string }) => `${row.station_name}|${row.datetime}`;
   const qualityByKey = unique(quality_records, key, 'Chat_luong.csv');
   const matchedQuality = new Set<string>();

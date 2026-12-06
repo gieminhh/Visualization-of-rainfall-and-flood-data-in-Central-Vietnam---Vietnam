@@ -27,6 +27,13 @@ Các CSV, workbook Excel và sơ đồ ERD ở thư mục gốc được giữ l
 
 Đọc [quy trình và nguyên tắc dữ liệu](docs/data-processing.md) và [báo cáo triển khai, kiểm thử, danh sách file](docs/implementation-report.md).
 
+## Trợ lý AI (Gemini)
+
+Key Gemini chỉ nằm phía server, trình duyệt gọi `/api/gemini/*` và không bao giờ thấy key.
+
+- Local: đặt `GEMINI_API_KEY=...` trong `.env.local` (không có tiền tố `VITE_`). `npm run dev` tự proxy qua Vite.
+- Netlify: Site configuration → Environment variables → thêm `GEMINI_API_KEY`. Function nằm ở `netlify/functions/gemini.mts`.
+
 ## Phạm vi
 
 - Tổng quan, Phân tích và Chất lượng sử dụng Data Service bất đồng bộ, không dùng số liệu mẫu.

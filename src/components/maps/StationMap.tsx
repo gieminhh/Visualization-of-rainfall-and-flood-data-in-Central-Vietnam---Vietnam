@@ -1,8 +1,19 @@
-import React, { useEffect } from 'react';
-import { MapContainer, TileLayer, CircleMarker, Popup, useMap } from 'react-leaflet';
+import React, { useEffect, useState } from 'react';
+import { MapContainer, TileLayer, CircleMarker, Popup, Tooltip, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { Station } from '../../types';
-import { cn } from '../../utils';
+
+// Nền bản đồ: Esri World Shaded Relief, chỉ có địa hình, KHÔNG có đường biên giới/yêu sách trên biển
+// (không hiện "đường lưỡi bò") và không có nhãn tên nước ngoài cho các quần đảo.
+// Nhãn chủ quyền Việt Nam được tự vẽ bên dưới.
+const BASEMAP_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Shaded_Relief/MapServer/tile/{z}/{y}/{x}';
+const BASEMAP_ATTRIBUTION = 'Tiles &copy; Esri &mdash; Source: Esri';
+
+const VIETNAM_SEA_LABELS: Array<{ name: string; position: [number, number] }> = [
+  { name: 'Quần đảo Hoàng Sa (Việt Nam)', position: [16.5, 112.0] },
+  { name: 'Quần đảo Trường Sa (Việt Nam)', position: [10.0, 114.0] },
+  { name: 'Biển Đông', position: [13.5, 111.0] },
+];
 
 interface StationMapProps {
   stations: Station[];
@@ -25,6 +36,7 @@ function MapBounds({ stations }: { stations: Station[] }) {
 
 export default function StationMap({ stations, selectedStation, onSelectStation, height = '400px' }: StationMapProps) {
   const center: [number, number] = [15.5, 108.0];
+  const [tileError, setTileError] = useState(false);
 
   return (
     <div style={{ height, position: 'relative', borderRadius: '12px', overflow: 'hidden' }}>
@@ -35,9 +47,17 @@ export default function StationMap({ stations, selectedStation, onSelectStation,
         zoomControl={true}
       >
         <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          attribution={BASEMAP_ATTRIBUTION}
+          url={BASEMAP_URL}
+          maxNativeZoom={13}
+          eventHandlers={{ tileerror: () => setTileError(true), tileload: () => setTileError(false) }}
         />
+        {VIETNAM_SEA_LABELS.map(label => (
+          <CircleMarker key={label.name} center={label.position} radius={label.name === 'Biển Đông' ? 0 : 3}
+            pathOptions={{ color: '#B91C1C', fillColor: '#DC2626', fillOpacity: 1, weight: 1 }} interactive={false}>
+            <Tooltip permanent direction="right" offset={[6, 0]} className="vn-sea-label">{label.name}</Tooltip>
+          </CircleMarker>
+        ))}
         <MapBounds stations={stations} />
         {stations.map(station => {
           const isSelected = selectedStation === station.station_name;
@@ -74,6 +94,10 @@ export default function StationMap({ stations, selectedStation, onSelectStation,
           );
         })}
       </MapContainer>
+
+      {tileError && <div role="status" className="absolute top-3 left-14 right-3 z-[400] rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">
+        Không tải được bản đồ nền. Vẫn có thể chọn trạm; hãy kiểm tra kết nối mạng.
+      </div>}
 
       {/* Legend */}
       <div className="absolute bottom-3 left-3 z-[400] bg-white rounded-lg shadow-md px-3 py-2 text-xs space-y-1"

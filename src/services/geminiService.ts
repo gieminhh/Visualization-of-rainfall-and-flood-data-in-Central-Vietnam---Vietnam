@@ -1,39 +1,20 @@
-// Service tích hợp Gemini API trực tiếp từ frontend
-// Hỗ trợ chọn mô hình linh hoạt (Gemini 2.5, 2.0 Flash, 1.5 Flash, 1.5 Pro...) và tự động quét ListModels
+// Service gọi Gemini thông qua proxy phía server (/api/gemini/*).
+// API key KHÔNG nằm ở frontend: server đọc GEMINI_API_KEY (Netlify Function khi deploy, Vite middleware khi dev).
 
-const DEFAULT_API_KEY = (import.meta as any).env?.VITE_GEMINI_API_KEY || '';
-const STORAGE_API_KEY = 'cfr_gemini_api_key';
+const GEMINI_PROXY = '/api/gemini';
+const LEGACY_STORAGE_API_KEY = 'cfr_gemini_api_key';
 const STORAGE_SELECTED_MODEL = 'cfr_selected_gemini_model';
+export const DEFAULT_CHAT_MODEL = 'gemini-flash-latest';
+export type AssistantStatus = 'idle' | 'loading' | 'online' | 'offline';
 
-export function getStoredApiKey(): string {
-  try {
-    const custom = localStorage.getItem(STORAGE_API_KEY);
-    if (custom && custom.trim()) {
-      return custom.trim();
-    }
-    if (DEFAULT_API_KEY) {
-      localStorage.setItem(STORAGE_API_KEY, DEFAULT_API_KEY);
-      return DEFAULT_API_KEY;
-    }
-    return '';
-  } catch {
-    return DEFAULT_API_KEY;
-  }
-}
-
-export function saveStoredApiKey(key: string): void {
-  try {
-    localStorage.setItem(STORAGE_API_KEY, key.trim());
-  } catch (e) {
-    console.error('Không thể lưu API Key vào localStorage', e);
-  }
-}
+// Bản cũ từng lưu key vào localStorage; xoá đi để key không còn nằm trên trình duyệt.
+try { globalThis.localStorage?.removeItem(LEGACY_STORAGE_API_KEY); } catch { /* bỏ qua */ }
 
 export function getStoredModel(): string {
   try {
-    return localStorage.getItem(STORAGE_SELECTED_MODEL) || 'gemini-2.0-flash';
+    return localStorage.getItem(STORAGE_SELECTED_MODEL) || DEFAULT_CHAT_MODEL;
   } catch {
-    return 'gemini-2.0-flash';
+    return DEFAULT_CHAT_MODEL;
   }
 }
 
@@ -88,6 +69,7 @@ export interface ModelOption {
 }
 
 export const POPULAR_MODELS: ModelOption[] = [
+  { id: DEFAULT_CHAT_MODEL, name: 'Gemini Flash Latest', description: 'Phiên bản Flash hiện hành do nhà cung cấp cập nhật' },
   { id: 'gemini-2.0-flash', name: 'Gemini 2.0 Flash', badge: 'Mới nhất', description: 'Tốc độ cực nhanh, phản hồi thông minh' },
   { id: 'gemini-2.0-flash-exp', name: 'Gemini 2.0 Flash (Experimental)', badge: 'Thử nghiệm', description: 'Bản thử nghiệm tính năng mới của Google' },
   { id: 'gemini-1.5-flash-latest', name: 'Gemini 1.5 Flash (Latest)', badge: 'Khuyên dùng', description: 'Bản cập nhật mới nhất của dòng 1.5 Flash' },
@@ -98,10 +80,9 @@ export const POPULAR_MODELS: ModelOption[] = [
   { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', badge: 'Thế hệ mới', description: 'Thế hệ tiếp theo' },
 ];
 
-export async function fetchAvailableModelsFromApi(apiKey: string): Promise<ModelOption[]> {
-  const keyToUse = apiKey || DEFAULT_API_KEY;
+export async function fetchAvailableModelsFromApi(): Promise<ModelOption[]> {
   try {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${keyToUse}`);
+    const res = await fetch(`${GEMINI_PROXY}/models`, { signal: AbortSignal.timeout(10000) });
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data.models)) {
@@ -120,6 +101,7 @@ export async function fetchAvailableModelsFromApi(apiKey: string): Promise<Model
         if (supported.length > 0) {
           return supported.sort((a: ModelOption, b: ModelOption) => {
             const score = (id: string) => {
+              if (id === DEFAULT_CHAT_MODEL) return 200;
               if (id.includes('2.0-flash')) return 100;
               if (id.includes('1.5-flash-latest')) return 95;
               if (id.includes('1.5-flash-002')) return 90;
@@ -209,10 +191,11 @@ export async function askGemini(
   prompt: string,
   history: ChatMessage[],
   context: ContextData,
-  selectedModel?: string
+  selectedModel?: string,
+  onStatus?: (status: AssistantStatus) => void
 ): Promise<string> {
-  const apiKey = getStoredApiKey();
-  const modelToUse = selectedModel || getStoredModel() || 'gemini-2.0-flash';
+  const modelToUse = selectedModel || getStoredModel();
+  onStatus?.('loading');
 
   const hasResult = !!(context.result && context.result.metrics && context.result.metrics.mae !== null);
   const metricsInfo = hasResult
@@ -240,7 +223,7 @@ QUY TẮC BẮT BUỘC:
 4. Chú ý đặc thù dữ liệu: Trạm Cam Ranh không có số đo mưa (n_rainfall = 0). Dữ liệu năm 2026 đang diễn ra chưa hoàn tất cả năm.`;
 
   const contents = [
-    ...history.slice(-8).map(m => ({
+    ...history.filter((m, index) => m.id !== 'welcome' && m.role !== 'system' && !(index === history.length - 1 && m.role === 'user' && m.content === prompt)).slice(-8).map(m => ({
       role: m.role === 'assistant' ? 'model' : 'user',
       parts: [{ text: m.content }]
     })),
@@ -251,12 +234,12 @@ QUY TẮC BẮT BUỘC:
   ];
 
   try {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelToUse}:generateContent?key=${apiKey}`;
-
-    const response = await fetch(endpoint, {
+    const response = await fetch(`${GEMINI_PROXY}/generate`, {
       method: 'POST',
+      signal: AbortSignal.timeout(60000),
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        model: modelToUse,
         contents,
         systemInstruction: { parts: [{ text: systemInstruction }] },
         generationConfig: {
@@ -268,18 +251,26 @@ QUY TẮC BẮT BUỘC:
 
     if (response.ok) {
       const data = await response.json();
-      const candidateText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+      const candidateText = data.candidates?.[0]?.content?.parts?.filter((part: { text?: string; thought?: boolean }) => !part.thought && typeof part.text === 'string').map((part: { text: string }) => part.text).join('\n');
       if (candidateText) {
+        onStatus?.('online');
         return candidateText;
       }
+    } else if (response.status === 503) {
+      onStatus?.('offline');
+      return `*Chưa cấu hình API key trên server (GEMINI_API_KEY). Phản hồi ngoại tuyến từ dữ liệu hiện có:*\n\n${generateLocalResponse(prompt, context)}`;
     } else {
       const errData = await response.json().catch(() => ({}));
       const errMsg = errData.error?.message || `HTTP ${response.status}`;
+      onStatus?.('offline');
       return `### Lỗi kết nối mô hình \`${modelToUse}\`\n${errMsg}\n\n*Hệ thống chuyển sang chế độ phân tích ngoại tuyến cho bạn:*\n\n${generateLocalResponse(prompt, context)}`;
     }
   } catch (err) {
-    return `### Lỗi kết nối mạng: ${String(err)}\n\n*Phản hồi ngoại tuyến từ hệ thống:*\n\n${generateLocalResponse(prompt, context)}`;
+    onStatus?.('offline');
+    console.warn('Yêu cầu AI thất bại:', err instanceof Error ? `${err.name}: ${err.message}` : 'Lỗi không xác định');
+    return `### Không nhận được phản hồi AI\n${err instanceof Error && err.name === 'TimeoutError' ? 'Yêu cầu quá thời gian chờ. Hãy thử lại hoặc chọn mô hình khác.' : 'Kết nối hoặc phản hồi của nhà cung cấp gặp lỗi.'}\n\n*Phản hồi ngoại tuyến từ hệ thống:*\n\n${generateLocalResponse(prompt, context)}`;
   }
 
-  return generateLocalResponse(prompt, context);
+  onStatus?.('offline');
+  return `*Mô hình không trả về nội dung văn bản. Phản hồi ngoại tuyến:*\n\n${generateLocalResponse(prompt, context)}`;
 }

@@ -86,3 +86,15 @@ body {
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+/* Nhãn chủ quyền biển đảo trên bản đồ trạm */
+.leaflet-tooltip.vn-sea-label {
+  background: rgba(255, 255, 255, 0.85);
+  border: none;
+  box-shadow: none;
+  color: #0f172a;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 4px;
+}
+.leaflet-tooltip.vn-sea-label::before { display: none; }
